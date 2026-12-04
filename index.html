@@ -809,14 +809,14 @@
       </section>
 
       <section class="glass rounded-[22px] p-4 min-w-0">
-        <h2 class="font-extrabold mb-3">壓縮結果</h2>
+        <h2 class="font-extrabold mb-3">媒體資訊與壓縮結果</h2>
         <div id="vEmpty" class="card p-8 text-center tiny">壓縮完成後，可在這裡播放確認並下載。</div>
         <div id="vResult" class="hidden">
           <video id="vPreview" class="w-full max-h-[65vh] rounded-xl bg-black" controls playsinline></video>
           <div id="vCompare" class="text-sm font-bold mt-3"></div>
-          <div id="vSpecs" class="card overflow-hidden mt-3"></div>
           <a id="vDownload" class="btn primary w-full mt-3">下載壓縮後的 MP4</a>
         </div>
+        <div id="vSpecs" class="card overflow-hidden mt-3 hidden" aria-live="polite"></div>
       </section>
     </div>
 
@@ -2499,7 +2499,7 @@
       // 每像素位元數（以 30fps 估算），以及相對原影片位元率的上限。
       const PRESETS = { high: [0.12, 0.8], medium: [0.07, 0.55], low: [0.04, 0.35] };
       const $ = (id) => document.getElementById(id);
-      const v = { file: null, meta: null, job: null, busy: false, canceled: false, url: "", pick: 0 };
+      const v = { file: null, meta: null, specs: null, job: null, busy: false, canceled: false, url: "", pick: 0 };
       const mb = (n) => `${(n / 1048576).toFixed(n < 10485760 ? 2 : 1)} MB`;
       const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 
@@ -2522,6 +2522,7 @@
         $("vPreview").load();
         $("vResult").classList.add("hidden");
         $("vEmpty").classList.remove("hidden");
+        drawSpecs();
       }
 
       function setBusy(busy) {
@@ -2540,7 +2541,7 @@
       async function pickFile(file) {
         if (!file || v.busy) return;
         const pick = ++v.pick;
-        v.file = v.meta = null;
+        v.file = v.meta = v.specs = null;
         $("vStart").disabled = true;
         clearResult();
         $("vInfo").textContent = file.name;
@@ -2576,6 +2577,7 @@
             `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
           $("vStart").disabled = false;
           status("設定完成後按「開始壓縮」。");
+          loadSpecs(file, pick);
         } catch (err) {
           console.error(err);
           if (pick === v.pick) status("無法讀取這個影片。請確認格式是否支援；若是第一次使用，也請確認網路連線。", "warn");
@@ -2620,27 +2622,43 @@
         }
       }
 
-      // 原始與壓縮後並排顯示。讀取規格失敗時不影響下載。
-      async function renderSpecs(lib, source, result) {
+      function specsMessage(text) {
+        $("vSpecs").textContent = text;
+        $("vSpecs").classList.remove("hidden");
+      }
+
+      // 只有原始資訊時顯示一欄；有壓縮結果時原始與壓縮後並排。
+      function drawSpecs(after) {
         const box = $("vSpecs");
         box.replaceChildren();
-        try {
-          const [before, after] = [await mediaSpecs(lib, source), await mediaSpecs(lib, result)];
-          const table = document.createElement("table");
-          table.className = "v-specs";
-          [["媒體資訊", "原始", "壓縮後"], ...before.map(([name, value], i) => [name, value, after[i][1]])]
-            .forEach((cells, row) => {
-              const tr = table.insertRow();
-              cells.forEach((text, col) => {
-                const cell = document.createElement(row === 0 || col === 0 ? "th" : "td");
-                cell.textContent = text;
-                tr.appendChild(cell);
-              });
+        box.classList.toggle("hidden", !v.specs);
+        if (!v.specs) return;
+        const table = document.createElement("table");
+        table.className = "v-specs";
+        const head = ["媒體資訊", "原始", ...(after ? ["壓縮後"] : [])];
+        [head, ...v.specs.map(([name, value], i) => [name, value, ...(after ? [after[i][1]] : [])])]
+          .forEach((cells, row) => {
+            const tr = table.insertRow();
+            cells.forEach((text, col) => {
+              const cell = document.createElement(row === 0 || col === 0 ? "th" : "td");
+              cell.textContent = text;
+              tr.appendChild(cell);
             });
-          box.appendChild(table);
+          });
+        box.appendChild(table);
+      }
+
+      // 選好影片就讀出原始媒體資訊；讀取失敗不影響壓縮。
+      async function loadSpecs(file, pick) {
+        specsMessage("正在讀取媒體資訊…");
+        try {
+          const rows = await mediaSpecs(await import(LIB), file);
+          if (pick !== v.pick) return;
+          v.specs = rows;
+          if ($("vResult").classList.contains("hidden")) drawSpecs();
         } catch (err) {
           console.error(err);
-          box.textContent = "無法讀取媒體資訊（不影響下載）。";
+          if (pick === v.pick) specsMessage("無法讀取媒體資訊（不影響壓縮）。");
         }
       }
 
@@ -2713,7 +2731,11 @@
           await job.execute();
           const blob = new Blob([output.target.buffer], { type: "video/mp4" });
           status("正在讀取媒體資訊…");
-          await renderSpecs(lib, v.file, blob);
+          let after = null;
+          try {
+            v.specs ??= await mediaSpecs(lib, v.file);
+            after = await mediaSpecs(lib, blob);
+          } catch (err) { console.error(err); }
           v.url = URL.createObjectURL(blob);
           $("vPreview").src = v.url;
           $("vDownload").href = v.url;
@@ -2723,6 +2745,8 @@
             (saved > 0 ? `縮小 ${saved}%` : "沒有變小") + `）｜${p.w} × ${p.h}`;
           $("vEmpty").classList.add("hidden");
           $("vResult").classList.remove("hidden");
+          if (after) drawSpecs(after);
+          else specsMessage("無法讀取媒體資訊（不影響下載）。");
           if (saved <= 0) status("壓縮後沒有比原檔小。可改選「小檔案」、降低解析度或指定目標大小。", "warn");
           else status("壓縮完成。", "ok");
         } catch (err) {
