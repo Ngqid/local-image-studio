@@ -1679,15 +1679,20 @@
       }
 
       // 各圖在拼接時的尺寸：垂直拼接以「最小寬度」為準、水平拼接以「最小高度」為準，
-      // 其他圖片等比縮放（只會縮小，不會放大），因此不會出現兩側多餘空白。單張圖維持原尺寸。
+      // 其他圖片等比縮放，因此不會出現兩側多餘空白。
+      // 任何圖片的寬度都不低於 MIN_IMAGE_WIDTH：不足時整組（含單張）等比放大。
+      const MIN_IMAGE_WIDTH = 700;
       function getLayoutSizes() {
         const items = state.items;
-        if (items.length <= 1) return items.map(it => ({ w: it.width, h: it.height }));
-        if (els.mergeMode.value === "vertical") {
-          const target = Math.min(...items.map(it => it.width));
+        if (!items.length) return [];
+        if (items.length === 1 || els.mergeMode.value === "vertical") {
+          const target = Math.max(MIN_IMAGE_WIDTH, Math.min(...items.map(it => it.width)));
           return items.map(it => ({ w: target, h: Math.max(1, Math.round(it.height * target / it.width)) }));
         }
-        const target = Math.min(...items.map(it => it.height));
+        // 水平拼接：共同高度要讓最窄（高寬比最大）的圖片寬度也達到下限。
+        const target = Math.max(
+          Math.min(...items.map(it => it.height)),
+          ...items.map(it => Math.ceil(MIN_IMAGE_WIDTH * it.height / it.width)));
         return items.map(it => ({ w: Math.max(1, Math.round(it.width * target / it.height)), h: target }));
       }
 
