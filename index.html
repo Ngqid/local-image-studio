@@ -499,6 +499,10 @@
 
     .tool-tab[aria-selected="true"] { color: #fff; border-color: var(--sage-dark); background: var(--sage-dark); }
     .v-bar { height: 10px; border-radius: 99px; background: #e7ebe3; overflow: hidden; }
+    .v-specs { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .v-specs th, .v-specs td { padding: 7px 10px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+    .v-specs th { color: var(--muted); }
+    .v-specs tr + tr { border-top: 1px solid var(--line); }
     .v-bar > div { height: 100%; width: 0; background: var(--sage-dark); transition: width .2s; }
   </style>
 </head>
@@ -810,6 +814,7 @@
         <div id="vResult" class="hidden">
           <video id="vPreview" class="w-full max-h-[65vh] rounded-xl bg-black" controls playsinline></video>
           <div id="vCompare" class="text-sm font-bold mt-3"></div>
+          <div id="vSpecs" class="card overflow-hidden mt-3"></div>
           <a id="vDownload" class="btn primary w-full mt-3">下載壓縮後的 MP4</a>
         </div>
       </section>
@@ -2548,10 +2553,19 @@
           const input = await openInput(await import(LIB), file);
           const track = await input.getPrimaryVideoTrack();
           if (!track) throw new Error("no video track");
+          const audioTrack = await input.getPrimaryAudioTrack();
+          // 原聲音是 AAC 且不高於目標（容許 5% 誤差）時直接沿用，不重新編碼。讀不到位元率就重新編碼。
+          const audioBps = audioTrack && await audioTrack.computePacketStats(undefined, { metadataOnly: true })
+            .then(st => st.averageBitrate, () => 0);
+          const keepAudio = !!audioTrack && await audioTrack.getCodec() === "aac" &&
+            audioBps > 0 && audioBps <= AUDIO_BPS * 1.05;
           const meta = {
+            hasAudio: !!audioTrack, audioBps, keepAudio,
             width: await track.getDisplayWidth(),
             height: await track.getDisplayHeight(),
             duration: await input.computeDuration(),
+            // 抽樣前 120 格估算幀率；讀不到時當作 30。
+            fps: await track.computePacketStats(120).then(st => st.averagePacketRate || 30, () => 30),
           };
           input.dispose();
           if (pick !== v.pick) return;
@@ -2568,24 +2582,89 @@
         }
       }
 
+      const CODEC_NAMES = { avc: "H.264", hevc: "H.265 (HEVC)", vp8: "VP8", vp9: "VP9", av1: "AV1",
+        aac: "AAC", opus: "Opus", mp3: "MP3", vorbis: "Vorbis", flac: "FLAC" };
+      const rate = (bps) => !(bps > 0) ? "—" : bps >= 1e6 ? `${(bps / 1e6).toFixed(2)} Mbps` : `${Math.round(bps / 1000)} kbps`;
+
+      // 讀出一個影片檔的媒體規格（只讀封包資訊，不解碼畫面）。
+      async function mediaSpecs(lib, blob) {
+        const input = openInput(lib, blob);
+        try {
+          const video = await input.getPrimaryVideoTrack();
+          const audio = await input.getPrimaryAudioTrack();
+          const duration = await input.computeDuration();
+          const stats = (track) => track.computePacketStats(undefined, { metadataOnly: true });
+          const codec = async (track) => {
+            const id = await track.getCodec();
+            const detail = await track.getCodecParameterString();
+            return (CODEC_NAMES[id] || id || "未知") + (detail ? `（${detail}）` : "");
+          };
+          const vs = video && await stats(video);
+          const as = audio && await stats(audio);
+          return [
+            ["封裝格式", (await input.getFormat()).name],
+            ["檔案大小", mb(blob.size)],
+            ["長度", `${duration.toFixed(2)} 秒`],
+            ["解析度", video ? `${await video.getDisplayWidth()} × ${await video.getDisplayHeight()}` : "—"],
+            ["幀率", vs ? `${+vs.averagePacketRate.toFixed(2)} fps` : "—"],
+            ["總位元率（比特率）", rate(blob.size * 8 / duration)],
+            ["影像編碼", video ? await codec(video) : "無"],
+            ["影像位元率", rate(vs?.averageBitrate)],
+            ["聲音編碼", audio ? await codec(audio) : "無聲音"],
+            ["聲音位元率", rate(as?.averageBitrate)],
+            ["取樣率", audio ? `${(await audio.getSampleRate()) / 1000} kHz` : "—"],
+            ["聲道數", audio ? String(await audio.getNumberOfChannels()) : "—"],
+          ];
+        } finally {
+          input.dispose();
+        }
+      }
+
+      // 原始與壓縮後並排顯示。讀取規格失敗時不影響下載。
+      async function renderSpecs(lib, source, result) {
+        const box = $("vSpecs");
+        box.replaceChildren();
+        try {
+          const [before, after] = [await mediaSpecs(lib, source), await mediaSpecs(lib, result)];
+          const table = document.createElement("table");
+          table.className = "v-specs";
+          [["媒體資訊", "原始", "壓縮後"], ...before.map(([name, value], i) => [name, value, after[i][1]])]
+            .forEach((cells, row) => {
+              const tr = table.insertRow();
+              cells.forEach((text, col) => {
+                const cell = document.createElement(row === 0 || col === 0 ? "th" : "td");
+                cell.textContent = text;
+                tr.appendChild(cell);
+              });
+            });
+          box.appendChild(table);
+        } catch (err) {
+          console.error(err);
+          box.textContent = "無法讀取媒體資訊（不影響下載）。";
+        }
+      }
+
       // 依設定算出輸出尺寸與影像位元率。
       function plan() {
-        const { width, height, duration } = v.meta;
+        const { width, height, duration, fps, hasAudio, audioBps, keepAudio } = v.meta;
+        // 實測：編碼器把位元率當作 30fps 計算，高幀率影片的實際輸出會依幀率放大（60fps 約 2 倍）。
+        // 因此有「大小上限」的算法要先除回來；畫質檔依像素算的部分保留放大，讓高幀率維持每格畫質。
+        const speedUp = Math.max(1, fps / 30);
         const limit = Number($("vRes").value);
         const scale = limit ? Math.min(1, limit / Math.min(width, height)) : 1;
         const w = even(width * scale), h = even(height * scale);
-        const audio = $("vMute").checked ? 0 : AUDIO_BPS;
+        const audio = $("vMute").checked || !hasAudio ? 0 : keepAudio ? audioBps : AUDIO_BPS;
         if ($("vMode").value === "size") {
           const target = Number($("vSize").value) * 1048576;
           if (!(target > 0)) return { error: "請輸入目標大小（MB）。" };
           if (target >= v.file.size) return { error: `目標大小需小於原檔（${mb(v.file.size)}）。` };
           const bps = Math.floor(target * 8 * 0.95 / duration - audio);   // 保留 5% 給封裝與誤差
           if (bps < 100000) return { error: "目標大小太小，這個長度的影片無法壓到這麼小。請調高目標，或勾選「移除聲音」。" };
-          return { w, h, bps };
+          return { w, h, bps: Math.floor(bps / speedUp) };
         }
         const [bpp, ratio] = PRESETS[$("vMode").value];
         const source = v.file.size * 8 / duration;
-        return { w, h, bps: Math.max(100000, Math.round(Math.min(w * h * 30 * bpp, source * ratio))) };
+        return { w, h, bps: Math.max(100000, Math.round(Math.min(w * h * 30 * bpp, source * ratio / speedUp))) };
       }
 
       async function compress() {
@@ -2610,7 +2689,9 @@
               width: p.w, height: p.h, fit: "contain", codec: "avc", forceTranscode: true,
               quality: new lib.Quality({ bitrate: p.bps }),
             },
+            // 不指定任何聲音選項時，套件會原封不動複製原聲音封包。
             audio: $("vMute").checked ? { discard: true }
+              : v.meta.keepAudio ? {}
               : { codec: "aac", quality: new lib.Quality({ bitrate: AUDIO_BPS }) },
           });
           // 影像或聲音無法處理時直接停止，不產出少了內容的檔案。
@@ -2631,6 +2712,8 @@
           };
           await job.execute();
           const blob = new Blob([output.target.buffer], { type: "video/mp4" });
+          status("正在讀取媒體資訊…");
+          await renderSpecs(lib, v.file, blob);
           v.url = URL.createObjectURL(blob);
           $("vPreview").src = v.url;
           $("vDownload").href = v.url;

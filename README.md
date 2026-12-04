@@ -21,7 +21,7 @@ A single-file, fully local image tool: merge multiple images, add padding, slice
 - Pixel magnifier while dragging a grid line (10×, shows the exact cut coordinate) for precise manual adjustment
 - Export JPG (quality + max width) or lossless PNG (optional original size) as ZIP
 - "Clear all" asks for confirmation
-- Video compressor tab: re-encodes one video to MP4 (H.264 + AAC) in the browser with quality presets or a target size, optional downscale (1080p/720p/480p) and mute; needs a WebCodecs-capable browser (latest Chrome/Edge recommended); videos are never uploaded
+- Video compressor tab: re-encodes one video to MP4 (H.264 + AAC) in the browser with quality presets or a target size, optional downscale (1080p/720p/480p) and mute; needs a WebCodecs-capable browser (latest Chrome/Edge recommended); videos are never uploaded; AAC audio at or below 128 kbps is copied untouched, other audio is encoded to AAC at 128 kbps; after compressing, a table compares original and output (container, size, duration, resolution, frame rate, bitrates, codecs, sample rate, channels)
 
 ## Run locally
 Open `index.html` in a browser. Internet access is needed to load Tailwind CSS, JSZip and (for video compression) Mediabunny from CDNs.
@@ -55,7 +55,7 @@ MIT
 - 拖曳格線時自動顯示像素級放大鏡（10 倍，並標示切點座標），手動調整更精準
 - 匯出 JPG（可調品質與最大寬度）或無損 PNG（可保留原尺寸）ZIP
 - 「清除全部」會先跳出確認
-- 「影片壓縮」分頁：在瀏覽器內把影片轉成 MP4（H.264＋AAC），可選畫質或指定目標大小、縮小解析度（1080p／720p／480p）、移除聲音；需支援 WebCodecs 的瀏覽器（建議最新版 Chrome／Edge）；影片不會上傳
+- 「影片壓縮」分頁：在瀏覽器內把影片轉成 MP4（H.264＋AAC），可選畫質或指定目標大小、縮小解析度（1080p／720p／480p）、移除聲音；需支援 WebCodecs 的瀏覽器（建議最新版 Chrome／Edge）；影片不會上傳；原聲音是 AAC 且不高於 128 kbps 時直接沿用，其他聲音以 128 kbps 轉成 AAC；壓縮後以表格並排顯示原始與輸出的媒體資訊（格式、大小、長度、解析度、幀率、位元率、編碼、取樣率、聲道數）
 
 ### 本機使用
 直接用瀏覽器開啟 `index.html`。需要網路以載入 Tailwind CSS、JSZip 與影片壓縮用的 Mediabunny（CDN）。
