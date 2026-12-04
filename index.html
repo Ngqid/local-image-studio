@@ -133,13 +133,13 @@
       color: var(--ink);
     }
 
-    #dropzone {
+    #dropzone, #vDropzone {
       border: 1.5px dashed #b9bdb4;
       background: linear-gradient(135deg, rgba(167,176,161,.08), rgba(198,173,167,.05));
       transition: .16s ease;
     }
 
-    #dropzone.dragover {
+    #dropzone.dragover, #vDropzone.dragover {
       border-color: var(--sage-dark);
       background: rgba(167,176,161,.18);
       transform: translateY(-1px);
@@ -496,6 +496,10 @@
       #previewScroller { height: calc(100vh - 210px); min-height: 560px; max-height: none; }
       .thumb-list { max-height: calc(100vh - 330px); }
     }
+
+    .tool-tab[aria-selected="true"] { color: #fff; border-color: var(--sage-dark); background: var(--sage-dark); }
+    .v-bar { height: 10px; border-radius: 99px; background: #e7ebe3; overflow: hidden; }
+    .v-bar > div { height: 100%; width: 0; background: var(--sage-dark); transition: width .2s; }
   </style>
 </head>
 <body>
@@ -505,16 +509,21 @@
         <div>
           <div class="text-xs font-extrabold tracking-[0.16em] uppercase text-[#7f8b79] mb-2">Local Image Utility</div>
           <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Image Studio</h1>
-          <p class="mt-2 text-sm text-[#6f7772]">圖片擴充、拼接、自由切圖與 ZIP 匯出。所有圖片只在你的瀏覽器本機處理。</p>
+          <p class="mt-2 text-sm text-[#6f7772]">圖片擴充、拼接、自由切圖、ZIP 匯出與影片壓縮。所有檔案只在你的瀏覽器本機處理。</p>
         </div>
         <div class="flex items-center gap-2 text-xs text-[#6f7772]">
           <span class="inline-flex h-2.5 w-2.5 rounded-full bg-[#87947f]"></span>
-          無後端・不自動上傳圖片
+          無後端・不自動上傳檔案
         </div>
       </div>
     </header>
 
-    <div class="grid grid-cols-1 xl:grid-cols-[300px_minmax(0,1fr)_280px] 2xl:grid-cols-[320px_minmax(0,1fr)_300px] gap-4">
+    <div class="flex gap-2 mb-4" role="tablist" aria-label="工具切換">
+      <button id="tabImage" class="btn tool-tab" type="button" role="tab" aria-selected="true" aria-controls="imageTool">圖片工具</button>
+      <button id="tabVideo" class="btn tool-tab" type="button" role="tab" aria-selected="false" aria-controls="videoTool">影片壓縮</button>
+    </div>
+
+    <div id="imageTool" class="grid grid-cols-1 xl:grid-cols-[300px_minmax(0,1fr)_280px] 2xl:grid-cols-[320px_minmax(0,1fr)_300px] gap-4">
       <!-- Left controls -->
       <aside class="space-y-4">
         <section class="glass rounded-[22px] p-4">
@@ -755,8 +764,59 @@
       </aside>
     </div>
 
+    <div id="videoTool" class="hidden grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-4 items-start">
+      <section class="glass rounded-[22px] p-4">
+        <h2 class="font-extrabold mb-3">影片壓縮</h2>
+        <div id="vDropzone" class="rounded-2xl p-5 text-center cursor-pointer" tabindex="0" role="button" aria-label="選擇影片">
+          <input id="vInput" class="hidden" type="file" accept="video/*,.mkv" />
+          <div class="font-extrabold text-sm">拖曳影片到這裡</div>
+          <div class="tiny mt-1">或點擊選擇一個影片（MP4、MOV、WebM、MKV）</div>
+        </div>
+        <div id="vInfo" class="tiny mt-3" aria-live="polite">尚未選擇影片</div>
+
+        <label class="label mt-4" for="vMode">壓縮方式</label>
+        <select id="vMode" class="select">
+          <option value="high">高畫質（檔案較大）</option>
+          <option value="medium" selected>標準（建議）</option>
+          <option value="low">小檔案（畫質較低）</option>
+          <option value="size">指定目標大小</option>
+        </select>
+        <label id="vSizeBox" class="hidden mt-3 block">
+          <span class="label">目標大小 MB</span>
+          <input id="vSize" class="field" type="number" min="1" max="2000" step="1" value="25" inputmode="numeric" />
+        </label>
+
+        <label class="label mt-3" for="vRes">解析度（短邊上限，只縮小不放大）</label>
+        <select id="vRes" class="select">
+          <option value="0">保持原尺寸</option>
+          <option value="1080">1080p</option>
+          <option value="720" selected>720p</option>
+          <option value="480">480p</option>
+        </select>
+
+        <label class="flex items-center gap-2 text-sm font-bold mt-3">
+          <input id="vMute" type="checkbox" class="accent-[#7f8b79]" /> 移除聲音
+        </label>
+
+        <button id="vStart" class="btn primary w-full mt-4" type="button" disabled>開始壓縮</button>
+        <button id="vCancel" class="btn w-full mt-2 hidden" type="button">取消壓縮</button>
+        <div id="vBar" class="v-bar mt-3 hidden"><div></div></div>
+        <div id="vStatus" class="tiny mt-3" aria-live="polite">請先選擇影片。</div>
+      </section>
+
+      <section class="glass rounded-[22px] p-4 min-w-0">
+        <h2 class="font-extrabold mb-3">壓縮結果</h2>
+        <div id="vEmpty" class="card p-8 text-center tiny">壓縮完成後，可在這裡播放確認並下載。</div>
+        <div id="vResult" class="hidden">
+          <video id="vPreview" class="w-full max-h-[65vh] rounded-xl bg-black" controls playsinline></video>
+          <div id="vCompare" class="text-sm font-bold mt-3"></div>
+          <a id="vDownload" class="btn primary w-full mt-3">下載壓縮後的 MP4</a>
+        </div>
+      </section>
+    </div>
+
     <footer class="mt-5 text-center tiny">
-      圖片處理、切圖與 ZIP 建立皆在目前瀏覽器分頁內完成。
+      圖片處理、切圖、ZIP 建立與影片壓縮皆在目前瀏覽器分頁內完成。
     </footer>
   </main>
 
@@ -2375,6 +2435,7 @@
       }, { passive: false });
 
       window.addEventListener("keydown", e => {
+        if ($("imageTool").classList.contains("hidden")) return;   // 影片分頁不套用圖片快捷鍵
         const target = e.target;
         const editing = target && (
           target.tagName === "INPUT" ||
@@ -2421,6 +2482,195 @@
       renderThumbnailList();
       updateUploadUI();
       updateFilenameHint();
+    })();
+  </script>
+
+  <script>
+    // 影片壓縮：用瀏覽器內建編碼器（WebCodecs）在本機轉成 MP4，檔案不上傳。
+    (() => {
+      "use strict";
+      const LIB = "https://cdn.jsdelivr.net/npm/mediabunny@1.66.5/dist/bundles/mediabunny.min.mjs";
+      const AUDIO_BPS = 128000;
+      // 每像素位元數（以 30fps 估算），以及相對原影片位元率的上限。
+      const PRESETS = { high: [0.12, 0.8], medium: [0.07, 0.55], low: [0.04, 0.35] };
+      const $ = (id) => document.getElementById(id);
+      const v = { file: null, meta: null, job: null, busy: false, canceled: false, url: "", pick: 0 };
+      const mb = (n) => `${(n / 1048576).toFixed(n < 10485760 ? 2 : 1)} MB`;
+      const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+
+      function status(text, tone = "") {
+        $("vStatus").className = "tiny mt-3" + (tone ? ` status-${tone}` : "");
+        $("vStatus").textContent = text;
+      }
+
+      function showTab(video) {
+        $("imageTool").classList.toggle("hidden", video);
+        $("videoTool").classList.toggle("hidden", !video);
+        $("tabImage").setAttribute("aria-selected", String(!video));
+        $("tabVideo").setAttribute("aria-selected", String(video));
+      }
+
+      function clearResult() {
+        if (v.url) URL.revokeObjectURL(v.url);
+        v.url = "";
+        $("vPreview").removeAttribute("src");
+        $("vPreview").load();
+        $("vResult").classList.add("hidden");
+        $("vEmpty").classList.remove("hidden");
+      }
+
+      function setBusy(busy) {
+        v.busy = busy;
+        ["vInput", "vMode", "vSize", "vRes", "vMute"].forEach(id => { $(id).disabled = busy; });
+        $("vStart").disabled = busy || !v.meta;
+        $("vCancel").classList.toggle("hidden", !busy);
+        $("vBar").classList.toggle("hidden", !busy);
+        $("vBar").firstElementChild.style.width = "0";
+      }
+
+      function openInput(lib, file) {
+        return new lib.Input({ source: new lib.BlobSource(file), formats: lib.ALL_FORMATS });
+      }
+
+      async function pickFile(file) {
+        if (!file || v.busy) return;
+        const pick = ++v.pick;
+        v.file = v.meta = null;
+        $("vStart").disabled = true;
+        clearResult();
+        $("vInfo").textContent = file.name;
+        if (!window.VideoEncoder) {
+          status("這個瀏覽器不支援影片壓縮，請改用最新版 Chrome 或 Edge。", "warn");
+          return;
+        }
+        status("正在讀取影片資訊…");
+        try {
+          const input = await openInput(await import(LIB), file);
+          const track = await input.getPrimaryVideoTrack();
+          if (!track) throw new Error("no video track");
+          const meta = {
+            width: await track.getDisplayWidth(),
+            height: await track.getDisplayHeight(),
+            duration: await input.computeDuration(),
+          };
+          input.dispose();
+          if (pick !== v.pick) return;
+          v.file = file;
+          v.meta = meta;
+          const sec = Math.round(meta.duration);
+          $("vInfo").textContent = `${file.name}｜${mb(file.size)}｜${meta.width} × ${meta.height}｜` +
+            `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
+          $("vStart").disabled = false;
+          status("設定完成後按「開始壓縮」。");
+        } catch (err) {
+          console.error(err);
+          if (pick === v.pick) status("無法讀取這個影片。請確認格式是否支援；若是第一次使用，也請確認網路連線。", "warn");
+        }
+      }
+
+      // 依設定算出輸出尺寸與影像位元率。
+      function plan() {
+        const { width, height, duration } = v.meta;
+        const limit = Number($("vRes").value);
+        const scale = limit ? Math.min(1, limit / Math.min(width, height)) : 1;
+        const w = even(width * scale), h = even(height * scale);
+        const audio = $("vMute").checked ? 0 : AUDIO_BPS;
+        if ($("vMode").value === "size") {
+          const target = Number($("vSize").value) * 1048576;
+          if (!(target > 0)) return { error: "請輸入目標大小（MB）。" };
+          if (target >= v.file.size) return { error: `目標大小需小於原檔（${mb(v.file.size)}）。` };
+          const bps = Math.floor(target * 8 * 0.95 / duration - audio);   // 保留 5% 給封裝與誤差
+          if (bps < 100000) return { error: "目標大小太小，這個長度的影片無法壓到這麼小。請調高目標，或勾選「移除聲音」。" };
+          return { w, h, bps };
+        }
+        const [bpp, ratio] = PRESETS[$("vMode").value];
+        const source = v.file.size * 8 / duration;
+        return { w, h, bps: Math.max(100000, Math.round(Math.min(w * h * 30 * bpp, source * ratio))) };
+      }
+
+      async function compress() {
+        if (!v.meta || v.busy) return;
+        const p = plan();
+        if (p.error) { status(p.error, "warn"); return; }
+        clearResult();
+        v.canceled = false;
+        setBusy(true);
+        status("正在準備壓縮…");
+        let input;
+        try {
+          const lib = await import(LIB);
+          input = await openInput(lib, v.file);
+          const output = new lib.Output({
+            format: new lib.Mp4OutputFormat({ fastStart: "in-memory" }),
+            target: new lib.BufferTarget(),
+          });
+          const job = await lib.Conversion.init({
+            input, output, tracks: "primary", showWarnings: false,
+            video: {
+              width: p.w, height: p.h, fit: "contain", codec: "avc", forceTranscode: true,
+              quality: new lib.Quality({ bitrate: p.bps }),
+            },
+            audio: $("vMute").checked ? { discard: true }
+              : { codec: "aac", quality: new lib.Quality({ bitrate: AUDIO_BPS }) },
+          });
+          // 影像或聲音無法處理時直接停止，不產出少了內容的檔案。
+          const lost = job.discardedTracks.filter(d => d.reason !== "discarded_by_user");
+          if (!job.isValid || lost.length) {
+            const audioOnly = lost.length && lost.every(d => d.track.type === "audio");
+            status(audioOnly
+              ? "這個瀏覽器無法處理此影片的聲音。可改用最新版 Chrome／Edge，或勾選「移除聲音」後再壓縮。"
+              : "這個瀏覽器無法壓縮此影片（編碼格式不支援）。請改用最新版 Chrome／Edge，或降低解析度。", "warn");
+            return;
+          }
+          if (v.canceled) { status("已取消壓縮。"); return; }
+          v.job = job;
+          job.onProgress = (ratio) => {
+            const pct = Math.min(100, Math.floor(ratio * 100));
+            $("vBar").firstElementChild.style.width = `${pct}%`;
+            status(`壓縮中… ${pct}%（請保持此分頁開啟）`);
+          };
+          await job.execute();
+          const blob = new Blob([output.target.buffer], { type: "video/mp4" });
+          v.url = URL.createObjectURL(blob);
+          $("vPreview").src = v.url;
+          $("vDownload").href = v.url;
+          $("vDownload").download = `${v.file.name.replace(/\.[^.]+$/, "")}_compressed.mp4`;
+          const saved = Math.round((1 - blob.size / v.file.size) * 100);
+          $("vCompare").textContent = `${mb(v.file.size)} → ${mb(blob.size)}（` +
+            (saved > 0 ? `縮小 ${saved}%` : "沒有變小") + `）｜${p.w} × ${p.h}`;
+          $("vEmpty").classList.add("hidden");
+          $("vResult").classList.remove("hidden");
+          if (saved <= 0) status("壓縮後沒有比原檔小。可改選「小檔案」、降低解析度或指定目標大小。", "warn");
+          else status("壓縮完成。", "ok");
+        } catch (err) {
+          if (v.canceled) status("已取消壓縮。");
+          else { console.error(err); status("壓縮失敗。影片可能過大或格式不支援，可降低解析度後再試。", "warn"); }
+        } finally {
+          v.job = null;
+          input?.dispose();
+          setBusy(false);
+        }
+      }
+
+      $("tabImage").addEventListener("click", () => showTab(false));
+      $("tabVideo").addEventListener("click", () => showTab(true));
+      const zone = $("vDropzone");
+      zone.addEventListener("click", e => { if (!v.busy && e.target !== $("vInput")) $("vInput").click(); });
+      zone.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!v.busy) $("vInput").click(); }
+      });
+      zone.addEventListener("dragover", e => { e.preventDefault(); zone.classList.add("dragover"); });
+      zone.addEventListener("dragleave", () => zone.classList.remove("dragover"));
+      zone.addEventListener("drop", e => {
+        e.preventDefault();
+        zone.classList.remove("dragover");
+        pickFile(e.dataTransfer.files[0]);
+      });
+      $("vInput").addEventListener("change", () => { pickFile($("vInput").files[0]); $("vInput").value = ""; });
+      $("vMode").addEventListener("change", () => $("vSizeBox").classList.toggle("hidden", $("vMode").value !== "size"));
+      $("vStart").addEventListener("click", compress);
+      $("vCancel").addEventListener("click", () => { v.canceled = true; v.job?.cancel(); status("正在取消…"); });
+      window.addEventListener("beforeunload", e => { if (v.busy) e.preventDefault(); });
     })();
   </script>
 </body>
